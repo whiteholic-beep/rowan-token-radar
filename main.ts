@@ -12,7 +12,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
+import { MODEL_FIT, MODEL_VERSION, boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -81,7 +81,15 @@ for (const name of shots) {
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
+const impliedSorted = board.map((r) => r.implied_value_usd).sort((a, b) => a - b);
+const medianImplied = impliedSorted[Math.floor(impliedSorted.length / 2)]!;
+const farmCosts = board.map((r) => r.farm_cost_usd);
+const top5 = board.slice(0, 5).map((r) => `#${r.rank} ${r.name} ($${r.implied_value_usd.toLocaleString('en-US')})`).join(', ');
+
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
-    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n` +
+    `token radar: model ${MODEL_VERSION} — ${MODEL_FIT.fitted_on}; ${MODEL_FIT.held_out}\n` +
+    `token radar: top 5 by implied value: ${top5}\n` +
+    `token radar: median implied value $${medianImplied.toLocaleString('en-US')}; farm plans cost $${Math.min(...farmCosts)}–$${Math.max(...farmCosts)}\n`,
 );
