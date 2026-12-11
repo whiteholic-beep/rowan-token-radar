@@ -157,18 +157,27 @@
     );
   }
   function lede() {
+    var farmMin = Math.min.apply(null, DATA.rows.map(function (r) { return r.farm_cost_usd; }));
+    var farmMax = Math.max.apply(null, DATA.rows.map(function (r) { return r.farm_cost_usd; }));
     return el('p', { class: 'lede' },
       el('b', { text: 'What a launch would be worth, before the token exists. ' }),
-      'Every protocol on the watchlist has at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' pre-token protocols below that floor, by TVL. Implied value is a fitted model, not a promise: a launch may never happen, and a token may be worth far less.'
+      'Every protocol on the watchlist has at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' pre-token protocols, below that floor first and above it where that pool runs short, by TVL. How to use it: start at rank 1, open a row for its farm plan, filter by category or chain; every plan is costed, ' + fmtUsd(farmMin) + '–' + fmtUsd(farmMax) + ' for the whole board. Implied value is a fitted model, not a promise: a launch may never happen, and a token may be worth far less.'
     );
   }
   function stats() {
     var top = DATA.rows[0];
+    var impliedSorted = DATA.rows.map(function (r) { return r.implied_value_usd; }).sort(function (a, b) { return a - b; });
+    var medianImplied = impliedSorted[Math.floor(impliedSorted.length / 2)];
+    var totalImplied = DATA.rows.reduce(function (a, r) { return a + r.implied_value_usd; }, 0);
+    var chainsCovered = Array.from(new Set(DATA.rows.reduce(function (a, r) { return a.concat(r.chains || []); }, []))).length;
     var items = [
       ['Watchlist covered', DATA.watchlist_size + ' / ' + DATA.watchlist_size, 'every watchlist protocol is ranked'],
       ['Pre-token rows', String(DATA.board_size), DATA.early_size + ' early rows below the floor'],
       ['Live-token set aside', String(DATA.live_size), 'market cap shown, never modelled'],
       ['Top implied value', top ? fmtUsd(top.implied_value_usd) : 'n/a', top ? top.name : ''],
+      ['Median implied value', fmtUsd(medianImplied), 'half the board is above this'],
+      ['Board total implied', fmtUsd(totalImplied), 'sum of all ' + DATA.board_size + ' rows'],
+      ['Chains covered', String(chainsCovered), 'across the board rows'],
       ['Fitted multiples', Object.keys(DATA.category_multiples).length + ' categories', 'fallback ' + DATA.global_multiple + ' where thin'],
       ['Cheapest farm', fmtUsd(Math.min.apply(null, DATA.rows.map(function (r) { return r.farm_cost_usd; }))), 'capital + gas, whole plan']
     ];
@@ -259,17 +268,27 @@
   }
   function modelPanel() {
     var m = DATA.model, fit = DATA.model_fit;
-    var multRows = Object.keys(DATA.category_multiples).sort().map(function (c) {
-      return el('tr', null, el('td', { text: c }), el('td', { text: String(DATA.category_multiples[c]) + 'x' }));
+    var multRows = (DATA.category_fit || []).slice().sort(function (a, b) { return a.category < b.category ? -1 : a.category > b.category ? 1 : 0; }).map(function (f) {
+      return el('tr', null, el('td', { text: f.category }), el('td', { text: String(f.n) }), el('td', { text: String(f.raw_median) + 'x' }), el('td', { text: String(f.multiple) + 'x' }));
     });
-    multRows.push(el('tr', null, el('td', { text: 'Other / thin categories (fallback)' }), el('td', { text: String(DATA.global_multiple) + 'x' })));
+    multRows.push(el('tr', null, el('td', { text: 'Other / thin categories (fallback)' }), el('td', { text: '—' }), el('td', { text: '—' }), el('td', { text: String(DATA.global_multiple) + 'x' })));
+    var cvRows = (fit.cv_table || []).map(function (v) {
+      return el('tr', null, el('td', { text: v.variant }), el('td', { text: v.median.toFixed(3) }), el('td', { text: v.mean.toFixed(3) }), el('td', { text: String(v.folds_won) + ' / 10' }));
+    });
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
       el('p', { text: 'One function scores every protocol. No name is special-cased and no row is hand-picked.' }),
       el('div', { class: 'formula' }, 'implied = round( tvl_usd x category_multiple x (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x (' + m.maturity_floor + ' + min(age_days, ' + m.maturity_days + ') / ' + m.maturity_days + ' x ' + m.maturity_range + ') )'),
       el('p', { text: 'TVL and seven-day growth come from the snapshot. Age is the time since the protocol was first listed; an unknown age uses ' + m.unknown_age_days + ' days. ' + fit.method + '.' }),
       el('p', { text: 'Held out: ' + fit.held_out + '.' }),
-      el('table', { class: 'mult-table' }, el('tbody', null, multRows))
+      el('table', { class: 'mult-table' },
+        el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Category' }), el('th', { scope: 'col', text: 'Live fitted' }), el('th', { scope: 'col', text: 'Raw median' }), el('th', { scope: 'col', text: 'Multiple' }))),
+        el('tbody', null, multRows)),
+      el('h3', { text: 'Held-out variants (10-fold CV)' }),
+      el('table', { class: 'mult-table' },
+        el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Variant' }), el('th', { scope: 'col', text: 'Pooled median' }), el('th', { scope: 'col', text: 'Pooled mean' }), el('th', { scope: 'col', text: 'Folds won' }))),
+        el('tbody', null, cvRows)),
+      el('p', { text: 'Folds won counts the folds where a variant beat a flat 0.25 multiple; the flat row is the reference, so it reads 0 by definition.' })
     );
   }
 
@@ -283,6 +302,9 @@
     dialog.textContent = '';
     var steps = farmSteps(row);
     var recomputed = impliedOf(row);
+    var tvlSorted = DATA.rows.slice().sort(function (a, b) { return b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0); });
+    var tvlRank = tvlSorted.findIndex(function (r) { return r.slug === row.slug; }) + 1;
+    var peers = DATA.rows.filter(function (r) { return r.slug !== row.slug && (r.category || 'Other') === (row.category || 'Other'); }).slice(0, 3);
     dialog.appendChild(el('div', { class: 'detail-head' },
       el('div', null,
         el('span', { class: 'pill', text: 'Rank ' + row.rank + ' of ' + DATA.board_size }),
@@ -295,6 +317,7 @@
       el('h3', { text: 'Implied value — model ' + DATA.model_version }),
       el('div', { class: 'eq' },
         el('div', null, el('span', { text: 'TVL' }), el('b', { text: fmtUsd(row.tvl_usd) })),
+        el('div', null, el('span', { text: 'TVL rank on the board' }), el('b', { text: '#' + tvlRank + ' of ' + DATA.board_size })),
         el('div', null, el('span', { text: 'Category multiple' }), el('b', { text: String(row.category_multiple) + 'x' })),
         el('div', null, el('span', { text: 'Seven-day growth' }), el('b', { text: fmtPct(row.change_7d) })),
         el('div', null, el('span', { text: 'Growth multiplier' }), el('b', { text: String(row.growth_multiplier) })),
@@ -303,6 +326,14 @@
         el('div', { class: 'big' }, el('span', { text: 'Implied launch value' }), el('b', { text: fmtUsd(row.implied_value_usd) }))
       ),
       el('p', { class: 'sub', text: 'The page recomputes this row as ' + fmtUsd(recomputed) + (recomputed === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' An estimate, not a price.' })
+    ));
+    dialog.appendChild(el('section', { class: 'detail-sec' },
+      el('h3', { text: 'Peers in this category' }),
+      peers.length ? el('ul', { class: 'peers' }, peers.map(function (p) {
+        return el('li', null,
+          el('a', { href: '#p=' + p.slug, onclick: function (e) { e.preventDefault(); openDetail(p.slug); } }, p.name),
+          ' — rank ' + p.rank + ', ' + fmtUsd(p.implied_value_usd));
+      })) : el('p', { class: 'sub', text: 'No other row on the board shares this category.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-sec' },
       el('h3', { text: 'Farm plan' }),
