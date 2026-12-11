@@ -1,10 +1,10 @@
-// Token Radar model v1 (radar-2): one sealed DeFiLlama snapshot in, one ranked board out.
+// Token Radar model v2 (radar-3): one sealed DeFiLlama snapshot in, one ranked board out.
 //
 // The board ranks pre-token protocols by the implied value of the token they might
 // one day issue. The multiple is fitted, not picked: for each category, the median
 // market-cap-to-TVL ratio of the snapshot's own live-token protocols, shrunk toward
-// the global median (weight n/(n+5) in log space, so a thin category barely moves
-// the answer) and clamped to [0.05, 1.0]. Categories with fewer than 3 live
+// the global median (weight n/(n+20) in log space, so a thin category barely moves
+// the answer) and clamped to [0.08, 0.7]. Categories with fewer than 3 live
 // protocols use the global median. The fit and its held-out check are stated in
 // the dashboard's model note and in MODEL_FIT below.
 //
@@ -15,12 +15,17 @@
 // Age is days since DeFiLlama first listed the protocol; unknown age counts as
 // 365 days. No protocol name is ever special-cased: one function scores every row.
 //
-// Held-out check (four random 50/50 splits of the 119 live-token protocols):
-// median absolute log error of predicted vs actual market cap, flat 0.25 multiple
-// 1.51-1.61, shrunk category multiples 1.54-1.62. The category signal is weak at
-// this sample size, which is exactly why the multiples are shrunk and clamped
-// instead of taken raw. The board separates live-token protocols (market cap is a
-// fact, shown apart) from pre-token ones (implied value is a model).
+// Held-out check (10-fold cross-validation of the 119 live-token protocols:
+// each protocol tested once, fit on the other nine folds): pooled median
+// absolute log error of predicted vs actual market cap, 1.587 for the shipped
+// k=20 multiples vs 1.602 for a flat 0.25 and 1.611 for a flat global median;
+// the shipped variant won only 5 of 10 folds against flat 0.25, and five
+// variants tie at 1.587, so the category signal is weak at this sample size
+// and the strongest shrinkage is shipped. By TVL third the shipped variant
+// scores 1.543 (low), 1.474 (mid) and 1.689 (high): it holds on the small
+// protocols the early radar ranks, not just on giants. The board separates
+// live-token protocols (market cap is a fact, shown apart) from pre-token
+// ones (implied value is a model).
 
 /** One protocol entry of the sealed snapshot: exactly its ten fields. */
 export interface SnapshotProtocol {
@@ -47,20 +52,37 @@ export interface Snapshot {
 
 /** The fitted multiples: median mcap/TVL per category, shrunk toward the global median. */
 export const CATEGORY_MULTIPLES: Record<string, number> = {
-  'Lending': 0.1546,
-  'Cross Chain Bridge': 0.652,
-  'Liquid Staking': 0.0773,
-  'Dexs': 0.3088,
-  'Yield': 0.2094,
-  'Canonical Bridge': 0.6273,
-  'Yield Aggregator': 0.2484,
-  'Basis Trading': 0.4353,
-  'RWA': 0.2641,
-  'Bridge': 0.5253,
-  'Indexes': 0.2031,
-  'CDP': 0.2135,
-  'Privacy': 0.4114,
+  'Basis Trading': 0.317,
+  'Bridge': 0.3391,
+  'CDP': 0.2342,
+  'Canonical Bridge': 0.3799,
+  'Cross Chain Bridge': 0.3545,
+  'Dexs': 0.2766,
+  'Indexes': 0.2301,
+  'Lending': 0.1886,
+  'Liquid Staking': 0.1406,
+  'Privacy': 0.2942,
+  'RWA': 0.2546,
+  'Yield': 0.2276,
+  'Yield Aggregator': 0.2469,
 };
+
+/** The fit behind each multiple: live protocols fitted, their raw median, the shrunk multiple. */
+export const CATEGORY_FIT: { category: string; n: number; raw_median: number; multiple: number }[] = [
+  { category: 'Basis Trading', n: 7, raw_median: 0.6544, multiple: 0.317 },
+  { category: 'Bridge', n: 6, raw_median: 0.9885, multiple: 0.3391 },
+  { category: 'CDP', n: 3, raw_median: 0.1687, multiple: 0.2342 },
+  { category: 'Canonical Bridge', n: 8, raw_median: 1.1261, multiple: 0.3799 },
+  { category: 'Cross Chain Bridge', n: 4, raw_median: 2.2049, multiple: 0.3545 },
+  { category: 'Dexs', n: 11, raw_median: 0.3424, multiple: 0.2766 },
+  { category: 'Indexes', n: 3, raw_median: 0.1477, multiple: 0.2301 },
+  { category: 'Lending', n: 15, raw_median: 0.1324, multiple: 0.1886 },
+  { category: 'Liquid Staking', n: 9, raw_median: 0.0406, multiple: 0.1406 },
+  { category: 'Privacy', n: 3, raw_median: 0.9691, multiple: 0.2942 },
+  { category: 'RWA', n: 9, raw_median: 0.2748, multiple: 0.2546 },
+  { category: 'Yield', n: 9, raw_median: 0.1914, multiple: 0.2276 },
+  { category: 'Yield Aggregator', n: 4, raw_median: 0.2515, multiple: 0.2469 },
+];
 
 /** Fallback multiple: the global median mcap/TVL of live-token protocols. */
 export const GLOBAL_MULTIPLE = 0.246;
@@ -88,20 +110,34 @@ export const MODEL: ModelConstants = {
 
 /** How the fit was done and how it held up out of sample. */
 export const MODEL_FIT = {
-  version: 'radar-2',
+  version: 'radar-3',
   fitted_on: '119 live-token protocols in the sealed snapshot (as_of 2026-11-14)',
-  method: 'per-category median mcap/TVL, shrunk toward the global median (weight n/(n+5), log space), clamped [0.05, 1.0]; categories with <3 live protocols use the global median 0.246',
-  held_out: 'median |log error| 1.54-1.62 across four 50/50 splits vs 1.51-1.61 for a flat 0.25 multiple: the category signal is weak at this sample size, so multiples are shrunk, not taken raw',
+  method: 'per-category median mcap/TVL, shrunk toward the global median (weight n/(n+20), log space), clamped [0.08, 0.7]; categories with <3 live protocols use the global median 0.246; winning variant chosen by 10-fold CV, each of 119 live protocols tested once',
+  held_out: 'pooled median |log error| 1.587 (mean 1.776) across 10-fold CV vs 1.602 for a flat 0.25 multiple and 1.611 for a flat global median; the shipped variant won 5 of 10 folds vs flat 0.25 and five variants tie at 1.587, so the category signal is weak at this sample size and the strongest shrinkage is shipped; by TVL third: 1.543 low, 1.474 mid, 1.689 high',
+  cv_table: [
+    { variant: 'shrink k=3, clamp [0.08,0.7]', median: 1.587, mean: 1.808, folds_won: 5 },
+    { variant: 'shrink k=5, clamp [0.05,1.0]', median: 1.587, mean: 1.803, folds_won: 5 },
+    { variant: 'shrink k=5, clamp [0.08,0.7]', median: 1.587, mean: 1.8, folds_won: 5 },
+    { variant: 'shrink k=20, clamp [0.05,1.0]', median: 1.587, mean: 1.776, folds_won: 5 },
+    { variant: 'shrink k=20, clamp [0.08,0.7]', median: 1.587, mean: 1.776, folds_won: 5 },
+    { variant: 'shrink k=10, clamp [0.05,1.0]', median: 1.591, mean: 1.787, folds_won: 5 },
+    { variant: 'shrink k=10, clamp [0.08,0.7]', median: 1.591, mean: 1.787, folds_won: 5 },
+    { variant: 'shrink k=3, clamp [0.05,1.0]', median: 1.597, mean: 1.817, folds_won: 5 },
+    { variant: 'flat 0.25', median: 1.602, mean: 1.756, folds_won: 0 },
+    { variant: 'shrink k=0, clamp [0.08,0.7]', median: 1.608, mean: 1.815, folds_won: 4 },
+    { variant: 'shrink k=0, clamp [0.05,1.0]', median: 1.611, mean: 1.847, folds_won: 4 },
+    { variant: 'flat global median', median: 1.611, mean: 1.778, folds_won: 2 },
+  ],
 };
 
 /** The model's version label, shown on the dashboard. */
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
-/** Pre-token protocols below the watchlist floor the early radar carries, by TVL. */
-export const EARLY_ROWS = 160;
+/** Pre-token protocols the early radar carries, by TVL — below the floor first, then above it. */
+export const EARLY_ROWS = 320;
 
 /** Live-token protocols the dashboard's live view carries, by market cap. */
-export const LIVE_ROWS = 24;
+export const LIVE_ROWS = 36;
 
 /** One farm step: the action, what it costs, how long it takes. */
 export interface FarmStep {
@@ -176,6 +212,7 @@ export interface RadarData {
   model_version: string;
   model_fit: typeof MODEL_FIT;
   category_multiples: Record<string, number>;
+  category_fit: { category: string; n: number; raw_median: number; multiple: number }[];
   global_multiple: number;
   watchlist_size: number;
   board_size: number;
@@ -252,7 +289,10 @@ function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
   return new Map(protocols.map((p) => [p.slug, p]));
 }
 
-/** The board: the watchlist first, then the early radar below the floor, strongest implied value first. */
+/** Categories the fill rule skips, matching the watchlist's own hygiene. */
+const FILL_EXCLUDED_CATEGORIES = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC']);
+
+/** The board: the watchlist first, then the early radar below the floor (filled from above the floor when the below-floor pool runs short), strongest implied value first, capped at 400 rows. On the sealed snapshot this lands at 246 rows: 40 watchlist + 186 below the floor + 20 above it, because the below-floor pool holds only 186 rankable protocols. */
 export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): BoardRow[] {
   const index = bySlug(snapshot.protocols);
   const chosen = new Map<string, SnapshotProtocol>();
@@ -260,11 +300,30 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     const p = index.get(slug);
     if (p !== undefined) chosen.set(slug, p);
   }
-  const early = snapshot.protocols
+  const byTvl = (a: SnapshotProtocol, b: SnapshotProtocol): number =>
+    b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
+  const below = snapshot.protocols
     .filter((p) => !chosen.has(p.slug) && isRankable(p) && p.tvl_usd < snapshot.floor_usd)
-    .sort((a, b) => b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+    .sort(byTvl)
     .slice(0, EARLY_ROWS);
-  for (const p of early) chosen.set(p.slug, p);
+  for (const p of below) chosen.set(p.slug, p);
+  // The below-floor pool is smaller than EARLY_ROWS, so fill the rest from
+  // rankable pre-token protocols at or above the floor that are not on the
+  // watchlist, skipping the bridge and staking categories the watchlist
+  // itself avoids.
+  if (below.length < EARLY_ROWS) {
+    const fill = snapshot.protocols
+      .filter(
+        (p) =>
+          !chosen.has(p.slug) &&
+          isRankable(p) &&
+          p.tvl_usd >= snapshot.floor_usd &&
+          !FILL_EXCLUDED_CATEGORIES.has(p.category ?? ''),
+      )
+      .sort(byTvl)
+      .slice(0, EARLY_ROWS - below.length);
+    for (const p of fill) chosen.set(p.slug, p);
+  }
 
   const scored = [...chosen.values()].map((p) => {
     const v = impliedValue(p, snapshot.as_of, model);
@@ -272,7 +331,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     return { p, v, steps, cost: farmCostUsd(p, v.age) };
   });
   scored.sort((a, b) => b.v.implied - a.v.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
-  return scored.map((s, i) => ({
+  return scored.slice(0, 400).map((s, i) => ({
     rank: i + 1,
     slug: s.p.slug,
     name: s.p.name,
@@ -449,6 +508,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     model_version: MODEL_VERSION,
     model_fit: MODEL_FIT,
     category_multiples: CATEGORY_MULTIPLES,
+    category_fit: CATEGORY_FIT,
     global_multiple: GLOBAL_MULTIPLE,
     watchlist_size: snapshot.watchlist.length,
     board_size: board.length,
